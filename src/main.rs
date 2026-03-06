@@ -92,18 +92,68 @@ fn rust_type_to_zod(ty: &syn::Type) -> Result<String, String> {
 fn generate_enum(e: &syn::ItemEnum) -> Result<String, String> {
     let name = &e.ident;
 
-    let variants: Vec<String> = e
-        .variants
-        .iter()
-        .map(|v| format!("z.literal(\"{}\")", v.ident))
-        .collect();
+    // Check if any variant has data
+    let has_data = e.variants.iter().any(|v| !matches!(v.fields, syn::Fields::Unit));
 
     let mut result = String::new();
-    result.push_str(&format!(
-        "\nexport const {} = z.union([{}]);\n",
-        name,
-        variants.join(", ")
-    ));
+
+    if has_data {
+        // Generate discriminated union
+        let variants: Result<Vec<String>, String> = e
+            .variants
+            .iter()
+            .map(|v| {
+                let variant_name = &v.ident;
+                match &v.fields {
+                    syn::Fields::Named(fields) => {
+                        let field_strs: Result<Vec<String>, String> = fields
+                            .named
+                            .iter()
+                            .map(|f| {
+                                let field_name = f.ident.as_ref().ok_or("Unnamed field")?;
+                                let zod_type = rust_type_to_zod(&f.ty)?;
+                                Ok(format!("{}: {}", field_name, zod_type))
+                            })
+                            .collect();
+                        let fields_str = field_strs?.join(", ");
+                        Ok(format!(
+                            "z.object({{ type: z.literal(\"{}\"), {} }})",
+                            variant_name, fields_str
+                        ))
+                    }
+                    syn::Fields::Unit => {
+                        Ok(format!(
+                            "z.object({{ type: z.literal(\"{}\") }})",
+                            variant_name
+                        ))
+                    }
+                    syn::Fields::Unnamed(_) => {
+                        Err("Tuple variants not yet supported".to_string())
+                    }
+                }
+            })
+            .collect();
+
+        result.push_str(&format!(
+            "\nexport const {} = z.discriminatedUnion(\"type\", [\n  {},\n]);\n",
+            name,
+            variants?.join(",\n  ")
+        ));
+    } else {
+        // Generate simple union of literals
+        let variants: Vec<String> = e
+            .variants
+            .iter()
+            .map(|v| format!("z.literal(\"{}\")", v.ident))
+            .collect();
+
+        result.push_str(&format!(
+            "\nexport const {} = z.union([{}]);\n",
+            name,
+            variants.join(", ")
+        ));
+    }
+
     result.push_str(&format!(
         "\nexport type {} = z.infer<typeof {}>;\n",
         name, name
