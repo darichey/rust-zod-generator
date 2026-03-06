@@ -12,6 +12,16 @@ GREEN='\033[0;32m'
 YELLOW='\033[0;33m'
 NC='\033[0m' # No Color
 
+# Parse flags
+UPDATE=false
+for arg in "$@"; do
+    case $arg in
+        -u|--update)
+            UPDATE=true
+            ;;
+    esac
+done
+
 # Build the generator first
 echo "Building generator..."
 cargo build --quiet
@@ -23,6 +33,7 @@ fi
 
 passed=0
 failed=0
+updated=0
 total=0
 
 # Find all .rs test files
@@ -34,11 +45,6 @@ for rs_file in "$CASES_DIR"/*.rs; do
     name="$(basename "$base")"
     ts_file="${base}.ts"
 
-    if [[ ! -f "$ts_file" ]]; then
-        echo -e "${YELLOW}SKIP${NC} $name (no expected .ts file)"
-        continue
-    fi
-
     # Run generator and capture output
     actual=$("$BINARY" "$rs_file" 2>&1) || {
         echo -e "${RED}FAIL${NC} $name (generator error)"
@@ -46,6 +52,20 @@ for rs_file in "$CASES_DIR"/*.rs; do
         failed=$((failed + 1))
         continue
     }
+
+    # Update mode: write actual output to expected file
+    if [[ "$UPDATE" == true ]]; then
+        echo "$actual" > "$ts_file"
+        echo -e "${YELLOW}UPDATE${NC} $name"
+        updated=$((updated + 1))
+        continue
+    fi
+
+    # Check mode: compare against expected
+    if [[ ! -f "$ts_file" ]]; then
+        echo -e "${YELLOW}SKIP${NC} $name (no expected .ts file, run with -u to create)"
+        continue
+    fi
 
     expected=$(cat "$ts_file")
 
@@ -63,8 +83,11 @@ for rs_file in "$CASES_DIR"/*.rs; do
 done
 
 echo ""
-echo "Results: $passed passed, $failed failed, $total total"
-
-if [[ $failed -gt 0 ]]; then
-    exit 1
+if [[ "$UPDATE" == true ]]; then
+    echo "Updated $updated snapshots"
+else
+    echo "Results: $passed passed, $failed failed, $total total"
+    if [[ $failed -gt 0 ]]; then
+        exit 1
+    fi
 fi
