@@ -82,7 +82,7 @@ fn rust_type_to_zod(ty: &syn::Type) -> Result<String, String> {
                 "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" | "f32" | "f64"
                 | "isize" | "usize" => Ok("z.number()".to_string()),
                 "bool" => Ok("z.boolean()".to_string()),
-                other => Err(format!("Unsupported type: {}", other)),
+                other => Ok(other.to_string()), // Reference to another type
             }
         }
         _ => Err("Unsupported type".to_string()),
