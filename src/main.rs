@@ -71,6 +71,15 @@ fn generate_struct(s: &syn::ItemStruct) -> Result<String, String> {
     Ok(result)
 }
 
+fn extract_generic_arg(segment: &syn::PathSegment) -> Result<&syn::Type, String> {
+    if let syn::PathArguments::AngleBracketed(args) = &segment.arguments {
+        if let Some(syn::GenericArgument::Type(inner)) = args.args.first() {
+            return Ok(inner);
+        }
+    }
+    Err(format!("Expected generic argument for {}", segment.ident))
+}
+
 fn rust_type_to_zod(ty: &syn::Type) -> Result<String, String> {
     match ty {
         syn::Type::Path(type_path) => {
@@ -82,6 +91,16 @@ fn rust_type_to_zod(ty: &syn::Type) -> Result<String, String> {
                 "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" | "f32" | "f64"
                 | "isize" | "usize" => Ok("z.number()".to_string()),
                 "bool" => Ok("z.boolean()".to_string()),
+                "Option" => {
+                    let inner = extract_generic_arg(segment)?;
+                    let inner_zod = rust_type_to_zod(inner)?;
+                    Ok(format!("{}.optional()", inner_zod))
+                }
+                "Vec" => {
+                    let inner = extract_generic_arg(segment)?;
+                    let inner_zod = rust_type_to_zod(inner)?;
+                    Ok(format!("z.array({})", inner_zod))
+                }
                 other => Ok(other.to_string()), // Reference to another type
             }
         }
